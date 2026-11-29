@@ -32,6 +32,7 @@ export const INITIAL_BLUEPRINTS: SolvedWorkflow[] = [
     estimatedTotalTime: '2.5 hours to integrate',
     stack: 'TypeScript + Express',
     depth: 'deep',
+    tags: ['Webhooks', 'Queue', 'Security', 'Reliability'],
     architecture: [
       {
         name: 'Signature Edge Verifier',
@@ -231,6 +232,7 @@ export function createWebhookRouter(
     estimatedTotalTime: '2 hours to integrate',
     stack: 'TypeScript + Express',
     depth: 'standard',
+    tags: ['Streaming', 'SSE', 'Parsing', 'Pipelines'],
     architecture: [
       {
         name: 'Stream Session Broker',

@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Copy, Layers } from 'lucide-react';
+import { ArrowRight, ArrowUpDown, Check, Copy, Download, Layers, Search, X } from 'lucide-react';
+import { BlueprintTagFilter } from './components/BlueprintTagFilter';
+import { BlueprintDetailModal } from './components/BlueprintDetailModal';
+import { StackDistributionSummary } from './components/StackDistributionSummary';
 import { WorkflowWorkbench } from './components/WorkflowWorkbench';
 import { INITIAL_BLUEPRINTS } from './data/blueprints';
 import type { SolvedWorkflow } from './types/workflow';
@@ -33,9 +36,64 @@ export function App() {
   const [activeWorkflowId, setActiveWorkflowId] = useState<string>(INITIAL_BLUEPRINTS[0].id);
   const [imageFailed, setImageFailed] = useState(false);
   const [copiedSdk, setCopiedSdk] = useState(false);
+  const [blueprintQuery, setBlueprintQuery] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [sortColumn, setSortColumn] = useState<'projectTitle' | 'stack' | 'steps' | null>(null);
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [exportedCsv, setExportedCsv] = useState(false);
+  const [modalWorkflow, setModalWorkflow] = useState<SolvedWorkflow | null>(null);
 
   const activeWorkflow =
     blueprints.find((item) => item.id === activeWorkflowId) ?? blueprints[0];
+
+  function handleToggleTag(tag: string) {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+    );
+  }
+
+  const normalizedQuery = blueprintQuery.trim().toLowerCase();
+  const searchedBlueprints = blueprints.filter((item) => {
+    const matchesQuery =
+      !normalizedQuery ||
+      item.projectTitle.toLowerCase().includes(normalizedQuery) ||
+      item.stack.toLowerCase().includes(normalizedQuery) ||
+      (item.tags && item.tags.some((t) => t.toLowerCase().includes(normalizedQuery)));
+
+    const matchesTags =
+      selectedTags.length === 0 ||
+      selectedTags.includes(item.stack) ||
+      (item.tags && item.tags.some((t) => selectedTags.includes(t)));
+
+    return matchesQuery && matchesTags;
+  });
+
+  const filteredBlueprints = [...searchedBlueprints].sort((a, b) => {
+    if (!sortColumn) return 0;
+    let comparison = 0;
+    if (sortColumn === 'projectTitle') {
+      comparison = a.projectTitle.localeCompare(b.projectTitle);
+    } else if (sortColumn === 'stack') {
+      comparison = a.stack.localeCompare(b.stack);
+    } else if (sortColumn === 'steps') {
+      comparison = a.steps.length - b.steps.length;
+    }
+    return sortDirection === 'asc' ? comparison : -comparison;
+  });
+
+  function handleSort(column: 'projectTitle' | 'stack' | 'steps') {
+    if (sortColumn === column) {
+      if (sortDirection === 'asc') {
+        setSortDirection('desc');
+      } else {
+        setSortColumn(null);
+        setSortDirection('asc');
+      }
+    } else {
+      setSortColumn(column);
+      setSortDirection('asc');
+    }
+  }
 
   function handleWorkflowSolved(solved: SolvedWorkflow) {
     setBlueprints((prev) => [solved, ...prev]);
@@ -48,6 +106,52 @@ export function App() {
     if (studioEl) {
       studioEl.scrollIntoView({ behavior: 'smooth' });
     }
+  }
+
+  function handleExportCsv() {
+    const headers = ['Project Title', 'Summary', 'Target Stack', 'Steps Count', 'Snippets Count', 'Tags'];
+    const rows = filteredBlueprints.map((item) => [
+      `"${item.projectTitle.replace(/"/g, '""')}"`,
+      `"${item.summary.replace(/"/g, '""')}"`,
+      `"${item.stack.replace(/"/g, '""')}"`,
+      item.steps.length,
+      item.snippets.length,
+      `"${(item.tags || []).join(', ').replace(/"/g, '""')}"`,
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `blueprints-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+
+    setExportedCsv(true);
+    window.setTimeout(() => setExportedCsv(false), 1800);
+  }
+
+  function handleDownloadRowJson(workflow: SolvedWorkflow) {
+    const slug = workflow.projectTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const filename = `${slug || 'blueprint'}.json`;
+
+    const blob = new Blob([JSON.stringify(workflow, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
   }
 
   async function handleCopySdk() {
@@ -208,7 +312,7 @@ export function App() {
 
         {/* Reference & Saved Blueprints */}
         <section id="blueprints" className="mx-auto max-w-6xl px-6 py-20 border-t border-white/[0.08]">
-          <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-xs font-medium tracking-wide text-amber-400">
                 Saved & Reference Blueprints
@@ -218,57 +322,208 @@ export function App() {
               </h2>
             </div>
             <p className="text-sm text-neutral-400 tabular-nums">
-              {blueprints.length} blueprints available
+              {normalizedQuery || selectedTags.length > 0
+                ? `${filteredBlueprints.length} of ${blueprints.length} blueprints`
+                : `${blueprints.length} blueprints available`}
             </p>
+          </div>
+
+          <StackDistributionSummary
+            blueprints={blueprints}
+            activeFilter={blueprintQuery}
+            onSelectStack={setBlueprintQuery}
+          />
+
+          <BlueprintTagFilter
+            blueprints={blueprints}
+            selectedTags={selectedTags}
+            onToggleTag={handleToggleTag}
+            onClearTags={() => setSelectedTags([])}
+          />
+
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full max-w-md">
+              <label htmlFor="blueprint-filter" className="sr-only">
+                Filter blueprints by project title or technology stack
+              </label>
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500"
+                aria-hidden="true"
+              />
+              <input
+                id="blueprint-filter"
+                type="text"
+                value={blueprintQuery}
+                onChange={(e) => setBlueprintQuery(e.target.value)}
+                placeholder="Filter by project title or stack..."
+                className="w-full rounded-lg border border-white/[0.09] bg-[#121418] py-2.5 pl-10 pr-9 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40"
+              />
+              {blueprintQuery && (
+                <button
+                  type="button"
+                  onClick={() => setBlueprintQuery('')}
+                  aria-label="Clear blueprint filter"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-neutral-400 transition-colors hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#121418] px-4 py-2.5 text-xs font-medium text-neutral-200 transition-colors hover:border-amber-500/40 hover:text-neutral-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              {exportedCsv ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  <span>Exported CSV ({filteredBlueprints.length})</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Export CSV ({filteredBlueprints.length})</span>
+                </>
+              )}
+            </button>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-white/[0.09] bg-[#121418]">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-white/[0.08] text-xs font-medium text-neutral-400">
-                  <th className="px-6 py-3.5">Project</th>
-                  <th className="px-6 py-3.5">Target Stack</th>
-                  <th className="px-6 py-3.5 text-right">Steps</th>
+                  <th className="px-6 py-3.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('projectTitle')}
+                      className="inline-flex items-center gap-1.5 text-neutral-400 hover:text-neutral-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                    >
+                      <span>Project</span>
+                      <ArrowUpDown
+                        className={`h-3.5 w-3.5 ${
+                          sortColumn === 'projectTitle' ? 'text-amber-400' : 'text-neutral-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </th>
+                  <th className="px-6 py-3.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('stack')}
+                      className="inline-flex items-center gap-1.5 text-neutral-400 hover:text-neutral-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                    >
+                      <span>Target Stack</span>
+                      <ArrowUpDown
+                        className={`h-3.5 w-3.5 ${
+                          sortColumn === 'stack' ? 'text-amber-400' : 'text-neutral-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </th>
+                  <th className="px-6 py-3.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('steps')}
+                      className="inline-flex items-center gap-1.5 ml-auto text-neutral-400 hover:text-neutral-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                    >
+                      <span>Steps</span>
+                      <ArrowUpDown
+                        className={`h-3.5 w-3.5 ${
+                          sortColumn === 'steps' ? 'text-amber-400' : 'text-neutral-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </th>
                   <th className="px-6 py-3.5 text-right">Snippets</th>
                   <th className="px-6 py-3.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
-                {blueprints.map((item) => {
-                  const isActive = item.id === activeWorkflow.id;
-                  return (
-                    <tr key={item.id} className="hover:bg-white/[0.02] transition-colors">
-                      <td className="px-6 py-4">
-                        <p className="font-medium text-neutral-100">{item.projectTitle}</p>
-                        <p className="mt-0.5 text-xs text-neutral-400 line-clamp-1">
-                          {item.summary}
-                        </p>
-                      </td>
-                      <td className="px-6 py-4 text-xs text-neutral-300 whitespace-nowrap">
-                        {item.stack}
-                      </td>
-                      <td className="px-6 py-4 text-right font-mono text-xs text-neutral-300 tabular-nums whitespace-nowrap">
-                        {item.steps.length}
-                      </td>
-                      <td className="px-6 py-4 text-right font-mono text-xs text-neutral-300 tabular-nums whitespace-nowrap">
-                        {item.snippets.length}
-                      </td>
-                      <td className="px-6 py-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectBlueprint(item.id)}
-                          className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                            isActive
-                              ? 'bg-amber-500/15 text-amber-300'
-                              : 'border border-white/[0.1] text-neutral-300 hover:text-neutral-100'
-                          }`}
-                        >
-                          {isActive ? 'Loaded' : 'Load Blueprint'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {filteredBlueprints.length > 0 ? (
+                  filteredBlueprints.map((item) => {
+                    const isActive = item.id === activeWorkflow.id;
+                    return (
+                      <tr key={item.id} className="hover:bg-white/[0.02] transition-colors">
+                        <td className="px-6 py-4">
+                          <button
+                            type="button"
+                            onClick={() => setModalWorkflow(item)}
+                            className="text-left font-medium text-neutral-100 hover:text-amber-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                          >
+                            {item.projectTitle}
+                          </button>
+                          <p className="mt-0.5 text-xs text-neutral-400 line-clamp-1">
+                            {item.summary}
+                          </p>
+                          {item.tags && item.tags.length > 0 && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              {item.tags.map((t) => (
+                                <span
+                                  key={t}
+                                  className="rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-neutral-300"
+                                >
+                                  {t}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-xs text-neutral-300 whitespace-nowrap">
+                          {item.stack}
+                        </td>
+                        <td className="px-6 py-4 text-right font-mono text-xs text-neutral-300 tabular-nums whitespace-nowrap">
+                          {item.steps.length}
+                        </td>
+                        <td className="px-6 py-4 text-right font-mono text-xs text-neutral-300 tabular-nums whitespace-nowrap">
+                          {item.snippets.length}
+                        </td>
+                        <td className="px-6 py-4 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadRowJson(item)}
+                              title="Download full workflow as JSON"
+                              className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-[#121418] px-2.5 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:border-amber-500/40 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                            >
+                              <Download className="h-3 w-3" aria-hidden="true" />
+                              <span>JSON</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectBlueprint(item.id)}
+                              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                                isActive
+                                  ? 'bg-amber-500/15 text-amber-300'
+                                  : 'border border-white/[0.1] text-neutral-300 hover:text-neutral-100'
+                              }`}
+                            >
+                              {isActive ? 'Loaded' : 'Load'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={5} className="px-6 py-10 text-center">
+                      <p className="text-sm text-neutral-300">
+                        No blueprints match &ldquo;{blueprintQuery.trim()}&rdquo;.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setBlueprintQuery('')}
+                        className="mt-3 rounded-md border border-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-amber-500/40 hover:text-neutral-100 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                      >
+                        Reset filter
+                      </button>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -326,6 +581,14 @@ export function App() {
             </div>
           </div>
         </section>
+        <BlueprintDetailModal
+          workflow={modalWorkflow}
+          isOpen={Boolean(modalWorkflow)}
+          onClose={() => setModalWorkflow(null)}
+          onLoadIntoWorkbench={(wf) => {
+            handleSelectBlueprint(wf.id);
+          }}
+        />
       </main>
 
       {/* Quiet Footer */}

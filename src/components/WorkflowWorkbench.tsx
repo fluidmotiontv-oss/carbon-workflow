@@ -52,6 +52,7 @@ export function WorkflowWorkbench({
   const [refiningStep, setRefiningStep] = useState<number | null>(null);
   const [refinedByStep, setRefinedByStep] = useState<Record<string, RefinedStepResult>>({});
   const [refineError, setRefineError] = useState<string | null>(null);
+  const [exportedBlueprintId, setExportedBlueprintId] = useState<string | null>(null);
 
   const safeSnippetIndex =
     selectedSnippetIndex < activeWorkflow.snippets.length ? selectedSnippetIndex : 0;
@@ -80,6 +81,47 @@ export function WorkflowWorkbench({
     anchor.click();
     document.body.removeChild(anchor);
     URL.revokeObjectURL(url);
+  }
+
+  function handleDownloadBlueprintJson() {
+    const stepPrefix = `${activeWorkflow.id}-`;
+    const generatedStepModules = Object.entries(refinedByStep)
+      .filter(([key]) => key.startsWith(stepPrefix))
+      .map(([key, value]) => ({
+        stepNumber: Number(key.slice(stepPrefix.length)),
+        ...value,
+      }))
+      .sort((a, b) => a.stepNumber - b.stepNumber);
+
+    const exportPayload = {
+      ...activeWorkflow,
+      exportedAt: new Date().toISOString(),
+      ...(generatedStepModules.length > 0 ? { generatedStepModules } : {}),
+    };
+
+    const slug = activeWorkflow.projectTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const filename = `${slug || 'carbon-blueprint'}.json`;
+
+    const blob = new Blob([JSON.stringify(exportPayload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+
+    const exportedId = activeWorkflow.id;
+    setExportedBlueprintId(exportedId);
+    window.setTimeout(() => {
+      setExportedBlueprintId((current) => (current === exportedId ? null : current));
+    }, 1800);
   }
 
   async function handleSolveWorkflow(e: React.FormEvent) {
@@ -341,53 +383,74 @@ export function WorkflowWorkbench({
             </p>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Workflow output views"
-            className="flex items-center gap-1 self-start rounded-lg border border-white/[0.08] bg-[#0B0C0E] p-1 shrink-0"
-          >
+          <div className="flex flex-wrap items-center gap-3 self-start shrink-0">
             <button
-              role="tab"
-              aria-selected={activeTab === 'steps'}
               type="button"
-              onClick={() => setActiveTab('steps')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                activeTab === 'steps'
-                  ? 'bg-[#1D2027] text-neutral-100'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
+              onClick={handleDownloadBlueprintJson}
+              disabled={isSolving}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B20] px-3.5 py-2 text-xs font-medium text-neutral-200 transition-colors hover:border-amber-500/40 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             >
-              <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Workflow Plan</span>
+              {exportedBlueprintId === activeWorkflow.id ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  <span>Exported JSON</span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Export JSON</span>
+                </>
+              )}
             </button>
-            <button
-              role="tab"
-              aria-selected={activeTab === 'architecture'}
-              type="button"
-              onClick={() => setActiveTab('architecture')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                activeTab === 'architecture'
-                  ? 'bg-[#1D2027] text-neutral-100'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
+
+            <div
+              role="tablist"
+              aria-label="Workflow output views"
+              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0B0C0E] p-1 shrink-0"
             >
-              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Architecture</span>
-            </button>
-            <button
-              role="tab"
-              aria-selected={activeTab === 'snippets'}
-              type="button"
-              onClick={() => setActiveTab('snippets')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                activeTab === 'snippets'
-                  ? 'bg-[#1D2027] text-neutral-100'
-                  : 'text-neutral-400 hover:text-neutral-200'
-              }`}
-            >
-              <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Code Snippets</span>
-            </button>
+              <button
+                role="tab"
+                aria-selected={activeTab === 'steps'}
+                type="button"
+                onClick={() => setActiveTab('steps')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  activeTab === 'steps'
+                    ? 'bg-[#1D2027] text-neutral-100'
+                    : 'text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Workflow Plan</span>
+              </button>
+              <button
+                role="tab"
+                aria-selected={activeTab === 'architecture'}
+                type="button"
+                onClick={() => setActiveTab('architecture')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  activeTab === 'architecture'
+                    ? 'bg-[#1D2027] text-neutral-100'
+                    : 'text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Architecture</span>
+              </button>
+              <button
+                role="tab"
+                aria-selected={activeTab === 'snippets'}
+                type="button"
+                onClick={() => setActiveTab('snippets')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  activeTab === 'snippets'
+                    ? 'bg-[#1D2027] text-neutral-100'
+                    : 'text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Code Snippets</span>
+              </button>
+            </div>
           </div>
         </div>
 

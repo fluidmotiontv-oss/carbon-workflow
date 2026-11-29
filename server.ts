@@ -124,6 +124,11 @@ async function startServer() {
                 type: Type.STRING,
                 description: 'Realistic implementation estimate such as "3 hours to integrate".',
               },
+              tags: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3 to 5 short technical category tags for this workflow.',
+              },
               architecture: {
                 type: Type.ARRAY,
                 items: {
@@ -185,6 +190,7 @@ async function startServer() {
               'projectTitle',
               'summary',
               'estimatedTotalTime',
+              'tags',
               'architecture',
               'steps',
               'snippets',

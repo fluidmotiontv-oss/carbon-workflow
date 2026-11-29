@@ -42,6 +42,7 @@ export interface SolvedWorkflow {
   snippets: CodeSnippet[];
   durationMs?: number;
   model?: string;
+  tags: string[];
 }
 
 export interface RefinedStepResult {
