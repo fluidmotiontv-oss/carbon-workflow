@@ -1,0 +1,6 @@
+{
+  "name": "Carbon Workflow Studio",
+  "description": "Decompose complex engineering ideas into multi-step execution plans, system architectures, and integration-ready code snippets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
